@@ -13,7 +13,6 @@ FIGURES_DIR = os.path.join("reports", "figures")
 for d in [TABLES_DIR, FIGURES_DIR]:
     os.makedirs(d, exist_ok=True)
 
-# Clean academic styling
 sns.set_theme(style="whitegrid", font="sans-serif")
 plt.rcParams.update({
     "font.size": 11,
@@ -26,7 +25,7 @@ plt.rcParams.update({
 })
 
 
-def run_h1_asrs_eda(con: duckdb.DuckDBPyConnection):
+def run_h1_asrs_eda(con: duckdb.DuckDBPyConnection) -> None:
     """
     Hypothesis 1 EDA: Flight anomaly severity and evasive maneuvers across
     meteorology (VMC/IMC), operational flight phases, FAR parts, and traffic encounters.
@@ -49,19 +48,21 @@ def run_h1_asrs_eda(con: duckdb.DuckDBPyConnection):
         FROM fct_asrs_incidents;
     """).df()
 
-    # 1. Overall Target Proportions & Class Balance
+    # Overall Target Proportions & Class Balance
     n_total = len(df)
     n_severe = df["is_severe_anomaly"].sum()
     n_evasive = df["took_evasive_action"].sum()
+
     print(f"\n[H1.1] Sample Size & Target Class Balance (N = {n_total:,}):")
     print(f"  - Severe Anomalies (is_severe_anomaly = 1):   {n_severe:,} ({n_severe/n_total*100:.2f}%)")
     print(f"  - Evasive Maneuvers (took_evasive_action = 1): {n_evasive:,} ({n_evasive/n_total*100:.2f}%)")
     print(f"  - Multi-Aircraft Conflicts (Aircraft 2 != Null): {df['is_multi_aircraft'].sum():,} ({df['is_multi_aircraft'].mean()*100:.2f}%)")
 
-    # 2. Meteorological Regime Contingency & Chi-Square Test
+    # Meteorological Regime Contingency & Chi-Square Test
     df_wx = df[df["flight_conditions"].isin(["VMC", "IMC"])].copy()
     ct_wx_sev = pd.crosstab(df_wx["flight_conditions"], df_wx["is_severe_anomaly"])
     chi2_wx, p_wx, dof_wx, _ = stats.chi2_contingency(ct_wx_sev)
+
     wx_summary = df.groupby("flight_conditions").agg(
         total_reports=("acn_id", "count"),
         severe_count=("is_severe_anomaly", "sum"),
@@ -75,7 +76,7 @@ def run_h1_asrs_eda(con: duckdb.DuckDBPyConnection):
     print(f"  -> Chi-Square Test (VMC vs IMC on Severity): chi2 = {chi2_wx:.4f}, p = {p_wx:.4e} (df = {dof_wx})")
     wx_summary.to_csv(os.path.join(TABLES_DIR, "h1_meteorology_summary.csv"), index=False)
 
-    # 3. Flight Phase x FAR Part Interaction (Part 91 vs Part 121)
+    # Flight Phase x FAR Part Interaction (Part 91 vs Part 121)
     terminal_phases = ["Initial Approach", "Final Approach", "Descent", "Landing"]
     df_term = df[
         df["flight_phase"].isin(terminal_phases) &
@@ -102,7 +103,7 @@ def run_h1_asrs_eda(con: duckdb.DuckDBPyConnection):
     print(f"  -> Chi-Square Test (Part 91 vs Part 121 on Evasive Action): chi2 = {chi2_far:.4f}, p = {p_far:.4e} (df = {dof_far})")
     phase_far_summary.to_csv(os.path.join(TABLES_DIR, "h1_phase_far_interaction.csv"), index=False)
 
-    # 4. Figure 1: Two-Panel ASRS Risk & Behavioral Profile
+    # Figure 1: Two-Panel ASRS Risk & Behavioral Profile
     fig, axes = plt.subplots(1, 2, figsize=(14, 5.2))
 
     # Panel A: Severe Anomaly Rate across Terminal Phases by FAR Part
@@ -119,6 +120,7 @@ def run_h1_asrs_eda(con: duckdb.DuckDBPyConnection):
     axes[0].set_ylabel("Severe Anomaly Rate (%)")
     axes[0].set_ylim(0, 110)
     axes[0].legend(title="Regulation", frameon=True, loc="upper right")
+
     for container in axes[0].containers:
         axes[0].bar_label(container, fmt="%.1f%%", fontsize=8.5, padding=2)
 
@@ -136,17 +138,19 @@ def run_h1_asrs_eda(con: duckdb.DuckDBPyConnection):
     axes[1].set_ylabel("Evasive Action Rate (%)")
     axes[1].set_ylim(0, 110)
     axes[1].legend(title="Regulation", frameon=True, loc="upper right")
+
     for container in axes[1].containers:
         axes[1].bar_label(container, fmt="%.1f%%", fontsize=8.5, padding=2)
 
     plt.tight_layout()
     fig1_path = os.path.join(FIGURES_DIR, "fig1_asrs_phase_far_profiles.png")
+
     plt.savefig(fig1_path)
     plt.close()
     print(f"  -> Saved Figure 1: {fig1_path}")
 
 
-def run_h2_bts_eda(con: duckdb.DuckDBPyConnection):
+def run_h2_bts_eda(con: duckdb.DuckDBPyConnection) -> None:
     """
     Hypothesis 2 EDA: Continuous predictive features, outlier screening, log transformations,
     non-parametric hub comparisons (Kruskal-Wallis), and wake turbulence separation (Mann-Whitney U).
@@ -175,7 +179,7 @@ def run_h2_bts_eda(con: duckdb.DuckDBPyConnection):
         FROM fct_terminal_arrivals;
     """).df()
 
-    # 1. Summary Statistics for Continuous Model Predictors & Target
+    # Summary Statistics for Continuous Model Predictors & Target
     model_vars = [
         "buffer_delay_min",
         "dep_delay_min",
@@ -185,9 +189,11 @@ def run_h2_bts_eda(con: duckdb.DuckDBPyConnection):
         "delay_due_nas"
     ]
     summary_rows = []
+
     for col in model_vars:
         s = df[col].dropna()
         q25, med, q75, q95 = np.percentile(s, [25, 50, 75, 95])
+
         summary_rows.append({
             "variable": col,
             "n": len(s),
@@ -203,11 +209,12 @@ def run_h2_bts_eda(con: duckdb.DuckDBPyConnection):
             "skewness": round(stats.skew(s), 2)
         })
     summary_stats_df = pd.DataFrame(summary_rows)
+
     print("\n[H2.1] Summary Statistics for Predictive Features & Target (buffer_delay_min):")
     print(summary_stats_df.to_string(index=False))
     summary_stats_df.to_csv(os.path.join(TABLES_DIR, "h2_predictor_summary_stats.csv"), index=False)
 
-    # 2. Data Cleaning & Transformation Check: IQR Outlier Bounds & Log-Transform of Taxi-In
+    # Data Cleaning & Transformation Check: IQR Outlier Bounds & Log-Transform of Taxi-In
     q1_buf, q3_buf = np.percentile(df["buffer_delay_min"], [25, 75])
     iqr_buf = q3_buf - q1_buf
     lower_fence = q1_buf - 1.5 * iqr_buf
@@ -224,7 +231,7 @@ def run_h2_bts_eda(con: duckdb.DuckDBPyConnection):
     print(f"  - Extreme Tail Outliers Identified: {outliers_cnt:,} / {len(df):,} ({outliers_cnt/len(df)*100:.2f}%)")
     print(f"  - Taxi-In Skewness Reduction via log1p(): {raw_taxi_skew:.2f} -> {log_taxi_skew:.2f}")
 
-    # 3. Terminal Hub Comparison & Kruskal-Wallis H-Test
+    # Terminal Hub Comparison & Kruskal-Wallis H-Test
     hub_stats = df.groupby("dest_airport").agg(
         flights=("buffer_delay_min", "count"),
         buffer_mean=("buffer_delay_min", lambda s: round(s.mean(), 2)),
@@ -243,7 +250,7 @@ def run_h2_bts_eda(con: duckdb.DuckDBPyConnection):
     print(f"  -> Kruskal-Wallis Test across (JFK, LGA, EWR): H = {kw_stat:.4f}, p = {kw_p:.4e}")
     hub_stats.to_csv(os.path.join(TABLES_DIR, "h2_airport_hub_comparison.csv"), index=False)
 
-    # 4. Wake Turbulence Class Comparison (JFK & EWR where Heavy widebodies operate)
+    # Wake Turbulence Class Comparison (JFK & EWR where Heavy widebodies operate)
     df_widebody_hubs = df[df["dest_airport"].isin(["JFK", "EWR"])].copy()
     wake_stats = df_widebody_hubs.groupby(["dest_airport", "wake_turbulence_class"]).agg(
         flights=("buffer_delay_min", "count"),
@@ -267,14 +274,15 @@ def run_h2_bts_eda(con: duckdb.DuckDBPyConnection):
     print(f"  -> Mann-Whitney U (Taxi-In Time Large vs Heavy): U = {u_taxi:.1f}, p = {p_taxi:.4e}")
     wake_stats.to_csv(os.path.join(TABLES_DIR, "h2_wake_turbulence_comparison.csv"), index=False)
 
-    # 5. Bivariate Correlation Matrix (Spearman Rank for Non-Normal Metrics)
+    # Bivariate Correlation Matrix (Spearman Rank for Non-Normal Metrics)
     corr_cols = ["buffer_delay_min", "dep_delay_min", "taxi_in_min", "air_time_min", "delay_due_nas"]
     spearman_corr = df[corr_cols].corr(method="spearman").round(3)
+
     print("\n[H2.5] Spearman Rank Correlation Matrix:")
     print(spearman_corr.to_string())
     spearman_corr.to_csv(os.path.join(TABLES_DIR, "h2_spearman_correlations.csv"))
 
-    # 6. Figure 2: Multi-Panel Univariate & Bivariate Diagnostics (BTS)
+    # Figure 2: Multi-Panel Univariate & Bivariate Diagnostics (BTS)
     fig, axes = plt.subplots(2, 2, figsize=(14, 10))
 
     # Panel A: KDE Distribution of Sequencing Buffer Delay (Trimmed to [-45, +65] for visual clarity)
@@ -305,6 +313,7 @@ def run_h2_bts_eda(con: duckdb.DuckDBPyConnection):
 
     # Panel C: Bivariate Association - Taxi-In Duration vs Sequencing Buffer Delay (Hexbin/Regplot sample)
     sample_df = df[df["buffer_delay_min"].between(-40, 80) & df["taxi_in_min"].between(1, 50)].sample(n=min(8000, len(df)), random_state=42)
+
     sns.regplot(
         data=sample_df,
         x="taxi_in_min",
@@ -314,6 +323,7 @@ def run_h2_bts_eda(con: duckdb.DuckDBPyConnection):
         ax=axes[1, 0]
     )
     r_taxi, _ = stats.spearmanr(df["taxi_in_min"].dropna(), df.loc[df["taxi_in_min"].notna(), "buffer_delay_min"])
+
     axes[1, 0].set_title(f"(C) Surface Taxi-In vs. Buffer Delay (Spearman r = {r_taxi:.2f})")
     axes[1, 0].set_xlabel("Taxi-In Duration (minutes)")
     axes[1, 0].set_ylabel("Buffer Delay Δt (minutes)")
@@ -335,6 +345,7 @@ def run_h2_bts_eda(con: duckdb.DuckDBPyConnection):
 
     plt.tight_layout()
     fig2_path = os.path.join(FIGURES_DIR, "fig2_bts_eda_diagnostics.png")
+
     plt.savefig(fig2_path)
     plt.close()
     print(f"  -> Saved Figure 2: {fig2_path}")
@@ -342,6 +353,7 @@ def run_h2_bts_eda(con: duckdb.DuckDBPyConnection):
 
 def main():
     con = duckdb.connect(DB_PATH, read_only=True)
+
     try:
         run_h1_asrs_eda(con)
         run_h2_bts_eda(con)
